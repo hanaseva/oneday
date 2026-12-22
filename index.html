@@ -25,7 +25,7 @@ h1{font-size:1.7rem;margin:6px 0 2px}h2{font-size:1.15rem;margin:0 0 8px}
 button,.btn{font:inherit;border:0;border-radius:12px;padding:12px 16px;background:var(--acc);color:var(--acc-ink);font-weight:600;cursor:pointer;margin:4px 8px 4px 0}
 button.alt{background:transparent;color:var(--acc);border:1px solid var(--acc)}
 textarea,input[type=time]{font:inherit;width:100%;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px}
-input[type=time]{width:auto}input[type=password]{width:100%;max-width:340px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px}
+input[type=time]{width:auto}#lockbar{margin:0 0 8px;padding:8px 14px}input[type=password]{width:100%;max-width:340px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px}
 summary{cursor:pointer;font-weight:600;padding:4px 0}
 details[open] summary{margin-bottom:8px}
 label.row{display:flex;gap:10px;align-items:center;margin:8px 0}
@@ -38,6 +38,7 @@ button:focus-visible,summary:focus-visible,textarea:focus-visible,input:focus-vi
 <main>
 <h1>One Day</h1>
 <p class="soft" id="date"></p>
+<button id="lockbar" class="alt" type="button" hidden>Lock now</button>
 <section class="card">
  <span class="tag" id="tag"></span>
  <p class="big" id="txt"></p>
@@ -82,16 +83,21 @@ button:focus-visible,summary:focus-visible,textarea:focus-visible,input:focus-vi
   <button id="lock" type="button">Lock with a passcode</button>
  </div>
  <div id="pv-on" hidden>
-  <p class="soft">Your reflections are locked with a passcode on this device.</p>
+  <p class="soft">Your reflections are locked with a passcode on this device. The app locks itself after 5 minutes without use, and after you have been away from it for a minute.</p>
+  <button id="lockbtn" type="button">Lock now</button>
+  <p><label for="pwrm">To remove the passcode, enter it here first</label><br><input type="password" id="pwrm" autocomplete="off"></p>
   <button id="unlockoff" class="alt" type="button">Remove the passcode</button>
  </div>
  <p class="soft" id="pvmsg" aria-live="polite"></p>
 </details>
 <details class="card" id="bkcard"><summary>Keep your reflections safe</summary>
- <p class="soft">Your reflections are saved only on this device. If you delete the app or clear your browser’s data, they are gone. Save a backup file now and then. The file is not locked, so keep it somewhere private that only you can open.</p>
+ <p class="soft">Your reflections are saved only on this device. If you delete the app or clear your browser’s data, they are gone. Save a backup file now and then.</p>
+ <p><label for="bkpw">Passcode for the backup file (recommended)</label><br><input type="password" id="bkpw" autocomplete="new-password"></p>
+ <p class="soft">With a passcode, the file is locked and can only be opened with it. If you forget it, the backup cannot be recovered. Without one, anyone who gets the file can read your reflections. You can use the same passcode as the app, or a different one.</p>
  <button id="bk" type="button">Save a backup file</button>
  <button id="rs" class="alt" type="button">Restore from a backup</button>
  <input type="file" id="file" accept=".json,application/json" hidden>
+ <div id="rsask" hidden><p class="soft">This backup file is locked. Enter its passcode.</p><input type="password" id="rspw" autocomplete="off"><button id="rsgo" type="button">Open the backup</button></div>
  <p class="soft" id="bkmsg" aria-live="polite"></p>
 </details>
 <p class="soft">Nothing you write is sent anywhere. There are no accounts and no tracking.</p>
@@ -108,8 +114,9 @@ const TE=new TextEncoder(),TD=new TextDecoder(),HAS=!!(window.crypto&&crypto.sub
 const b64=u=>{let t="";new Uint8Array(u).forEach(c=>t+=String.fromCharCode(c));return btoa(t)};
 const unb64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
 async function derive(pw,salt){const k=await crypto.subtle.importKey("raw",TE.encode(pw),"PBKDF2",false,["deriveKey"]);return crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:250000,hash:"SHA-256"},k,{name:"AES-GCM",length:256},false,["encrypt","decrypt"])}
-async function seal(){const iv=crypto.getRandomValues(new Uint8Array(12));const ct=await crypto.subtle.encrypt({name:"AES-GCM",iv},CK,TE.encode(JSON.stringify(S.notes)));return{iv:b64(iv),d:b64(ct)}}
-async function unseal(e){return JSON.parse(TD.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(e.iv)},CK,unb64(e.d))))}
+async function encJSON(o,k){const iv=crypto.getRandomValues(new Uint8Array(12));const ct=await crypto.subtle.encrypt({name:"AES-GCM",iv},k,TE.encode(JSON.stringify(o)));return{iv:b64(iv),d:b64(ct)}}
+async function decJSON(e,k){return JSON.parse(TD.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(e.iv)},k,unb64(e.d))))}
+const seal=()=>encJSON(S.notes,CK),unseal=e=>decJSON(e,CK);
 async function save(){const o={cats:S.cats,off:S.off,time:S.time};try{if(CK){o.salt=SALT;ENC=await seal();o.enc=ENC}else if(LOCKED){o.salt=SALT;o.enc=ENC}else o.notes=S.notes;localStorage.setItem(KEY,JSON.stringify(o));return true}catch(e){return false}}
 const pad=n=>String(n).padStart(2,"0");
 const today=()=>{const d=new Date();return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())};
@@ -146,16 +153,32 @@ $("ics").onclick=()=>{const t=($("time").value||"08:00").split(":"),n=new Date()
  dl(L.join("\r\n")+"\r\n","one-day-reminder.ics","text/calendar")};
 function dl(text,name,type){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:type+";charset=utf-8"}));a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
 // backup
-$("bk").onclick=()=>{if(!Object.keys(S.notes).length){$("bkmsg").textContent="You have no reflections to save yet.";return}
- dl(JSON.stringify({app:"oneday",version:2,saved:today(),notes:S.notes},null,1),"one-day-backup-"+today()+".json","application/json");$("bkmsg").textContent="Backup file saved. It is not locked, so keep it somewhere private."};
+$("bk").onclick=async()=>{const m=$("bkmsg");if(!Object.keys(S.notes).length){m.textContent="You have no reflections to save yet.";return}
+ const pw=$("bkpw").value;let out;
+ if(pw){if(pw.length<6){m.textContent="Use at least 6 characters for the backup passcode.";return}
+  try{const salt=crypto.getRandomValues(new Uint8Array(16)),e=await encJSON({notes:S.notes},await derive(pw,salt));out={app:"oneday",version:3,salt:b64(salt),iv:e.iv,d:e.d}}catch(x){m.textContent="Could not lock the backup in this browser.";return}}
+ else{if(!confirm("Save the backup without a passcode? Anyone who gets the file can read your reflections."))return;out={app:"oneday",version:2,saved:today(),notes:S.notes}}
+ dl(JSON.stringify(out,null,1),"one-day-backup-"+today()+".json","application/json");$("bkpw").value="";m.textContent=pw?"Locked backup saved. Remember its passcode, because it cannot be recovered.":"Backup file saved. It is not locked, so keep it somewhere private."};
 $("rs").onclick=()=>$("file").click();
-$("file").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const j=JSON.parse(r.result);if(j.app!=="oneday"||typeof j.notes!=="object")throw 0;let n=0;
- for(const k in j.notes){const v=typeof j.notes[k]==="string"?{r:j.notes[k],q:""}:j.notes[k];if(/^\d{4}-\d{2}-\d{2}$/.test(k)&&v&&typeof v.r==="string"&&v.r.length<20000&&(v.q===undefined||typeof v.q==="string"&&v.q.length<500)&&!S.notes[k]){S.notes[k]={r:v.r,q:v.q||""};n++}}
- save();past();before();$("note").value=(S.notes[today()]||{}).r||"";$("bkmsg").textContent=n?("Added "+n+" reflection"+(n>1?"s":"")+" from your backup."):"Nothing new to add. Everything in that file is already here."}catch(x){$("bkmsg").textContent="That does not look like a One Day backup file."}};r.readAsText(f);e.target.value=""};
-function ui(){["refl","pastcard","privcard","bkcard"].forEach(i=>{$(i).hidden=LOCKED});$("lockcard").hidden=!LOCKED;$("pv-off").hidden=!!CK||!HAS;$("pv-on").hidden=!CK;if(!HAS)$("pvmsg").textContent="Passcode lock is not available in this browser.";before()}
+let PEND=null;
+function mergeNotes(nt){let n=0;for(const k in nt){const v=typeof nt[k]==="string"?{r:nt[k],q:""}:nt[k];if(/^\d{4}-\d{2}-\d{2}$/.test(k)&&v&&typeof v.r==="string"&&v.r.length<20000&&(v.q===undefined||typeof v.q==="string"&&v.q.length<500)&&!S.notes[k]){S.notes[k]={r:v.r,q:v.q||""};n++}}
+ save();past();before();$("note").value=(S.notes[today()]||{}).r||"";$("bkmsg").textContent=n?("Added "+n+" reflection"+(n>1?"s":"")+" from your backup."):"Nothing new to add. Everything in that file is already here."}
+$("file").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const j=JSON.parse(r.result);if(j.app!=="oneday")throw 0;
+ if(j.d&&j.iv&&j.salt){PEND=j;$("rsask").hidden=false;$("bkmsg").textContent="This backup is locked. Enter its passcode below.";return}
+ if(typeof j.notes!=="object")throw 0;mergeNotes(j.notes)}catch(x){$("bkmsg").textContent="That does not look like a One Day backup file."}};r.readAsText(f);e.target.value=""};
+$("rsgo").onclick=async()=>{if(!PEND)return;try{const o=await decJSON({iv:PEND.iv,d:PEND.d},await derive($("rspw").value,unb64(PEND.salt)));if(typeof o.notes!=="object")throw 0;PEND=null;$("rsask").hidden=true;$("rspw").value="";mergeNotes(o.notes)}catch(x){$("bkmsg").textContent="That passcode did not work."}};
+async function lockNow(){if(!CK)return;clearTimeout(timer);const k=today(),v=$("note").value;if(v.trim())S.notes[k]={r:v,q:cur.t};else delete S.notes[k];await save();CK=null;LOCKED=true;S.notes={};$("note").value="";$("saved").textContent="";$("pvmsg").textContent="";past();ui()}
+let idle,lastAct=Date.now(),away=0;
+function arm(){lastAct=Date.now();clearTimeout(idle);if(CK)idle=setTimeout(lockNow,300000)}
+["pointerdown","keydown","scroll","input"].forEach(ev=>document.addEventListener(ev,arm,true));
+document.addEventListener("visibilitychange",()=>{if(document.hidden){away=Date.now()}else{if(CK&&((away&&Date.now()-away>60000)||Date.now()-lastAct>300000))lockNow();away=0}});
+$("lockbar").onclick=lockNow;$("lockbtn").onclick=lockNow;
+function ui(){["refl","pastcard","privcard","bkcard"].forEach(i=>{$(i).hidden=LOCKED});$("lockcard").hidden=!LOCKED;$("pv-off").hidden=!!CK||!HAS;$("pv-on").hidden=!CK;$("lockbar").hidden=!CK;arm();if(!HAS)$("pvmsg").textContent="Passcode lock is not available in this browser.";before()}
 $("lock").onclick=async()=>{const a=$("pw1").value,b=$("pw2").value,m=$("pvmsg");if(a.length<6){m.textContent="Please use at least 6 characters.";return}if(a!==b){m.textContent="The two passcodes do not match.";return}
  m.textContent="Locking…";try{SALT=b64(crypto.getRandomValues(new Uint8Array(16)));CK=await derive(a,unb64(SALT));const ok=await save();if(!ok){CK=null;SALT=null;m.textContent="Could not save. Your browser may be blocking storage.";return}$("pw1").value="";$("pw2").value="";m.textContent="Done. Your reflections are locked on this device. Remember your passcode.";ui()}catch(e){CK=null;SALT=null;m.textContent="Could not set the passcode in this browser."}};
-$("unlockoff").onclick=async()=>{if(!confirm("Remove the passcode? Your reflections will be saved without a lock."))return;CK=null;SALT=null;ENC=null;await save();$("pvmsg").textContent="The passcode was removed.";ui()};
+$("unlockoff").onclick=async()=>{const m=$("pvmsg"),pw=$("pwrm").value;if(!pw){m.textContent="Enter your passcode first.";return}
+ try{await decJSON(ENC,await derive(pw,unb64(SALT)))}catch(e){m.textContent="That passcode did not work.";return}
+ if(!confirm("Remove the passcode? Your reflections will be saved without a lock."))return;CK=null;SALT=null;ENC=null;$("pwrm").value="";await save();m.textContent="The passcode was removed.";ui()};
 $("unlock").onclick=async()=>{const m=$("lkmsg");m.textContent="Checking…";try{CK=await derive($("pwu").value,unb64(SALT));S.notes=await unseal(ENC);for(const k in S.notes){if(typeof S.notes[k]==="string")S.notes[k]={r:S.notes[k],q:""}}LOCKED=false;$("pwu").value="";m.textContent="";$("note").value=(S.notes[today()]||{}).r||"";past();ui()}catch(e){CK=null;m.textContent="That passcode did not work."}};
 $("pwu").addEventListener("keydown",e=>{if(e.key==="Enter")$("unlock").click()});
 $("erase").onclick=async()=>{if(!confirm("Erase your locked reflections? This cannot be undone."))return;CK=null;SALT=null;ENC=null;LOCKED=false;S.notes={};await save();$("lkmsg").textContent="";$("note").value="";past();ui()};
