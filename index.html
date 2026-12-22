@@ -25,7 +25,7 @@ h1{font-size:1.7rem;margin:6px 0 2px}h2{font-size:1.15rem;margin:0 0 8px}
 button,.btn{font:inherit;border:0;border-radius:12px;padding:12px 16px;background:var(--acc);color:var(--acc-ink);font-weight:600;cursor:pointer;margin:4px 8px 4px 0}
 button.alt{background:transparent;color:var(--acc);border:1px solid var(--acc)}
 textarea,input[type=time]{font:inherit;width:100%;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px}
-input[type=time]{width:auto}
+input[type=time]{width:auto}input[type=password]{width:100%;max-width:340px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px}
 summary{cursor:pointer;font-weight:600;padding:4px 0}
 details[open] summary{margin-bottom:8px}
 label.row{display:flex;gap:10px;align-items:center;margin:8px 0}
@@ -48,13 +48,24 @@ button:focus-visible,summary:focus-visible,textarea:focus-visible,input:focus-vi
  <p class="soft">Here is what you wrote the last time it came up.</p>
  <div id="before"></div>
 </section>
-<section class="card">
+<section class="card" id="lockcard" hidden>
+ <h2>Your reflections are locked</h2>
+ <p class="soft"><label for="pwu">Enter your passcode to see and write reflections.</label></p>
+ <input type="password" id="pwu" autocomplete="current-password">
+ <button id="unlock" type="button">Unlock</button>
+ <p class="soft" id="lkmsg" aria-live="polite"></p>
+ <details><summary>Forgot your passcode?</summary>
+  <p class="soft">A passcode can’t be recovered. You can erase the locked reflections and start fresh, or restore them from a backup file after erasing.</p>
+  <button id="erase" class="alt" type="button">Erase my reflections</button>
+ </details>
+</section>
+<section class="card" id="refl">
  <h2>Your reflection</h2>
- <p class="soft"><label for="note">Write a few lines if you like. They stay on this device, and only you can see them.</label></p>
+ <p class="soft"><label for="note">Write a few lines if you like. They are kept only on this device, and never sent anywhere. They are not locked unless you add a passcode under “Privacy and passcode,” so anyone who can open your phone or this browser could read them.</label></p>
  <textarea id="note" rows="5"></textarea>
  <p class="soft" id="saved" aria-live="polite"></p>
 </section>
-<details class="card"><summary>Past reflections</summary><div id="past"></div></details>
+<details class="card" id="pastcard"><summary>Past reflections</summary><div id="past"></div></details>
 <details class="card"><summary>Daily reminder</summary>
  <p class="soft">Pick a time and add a daily reminder to your phone’s calendar. Your calendar will show a notification at that time, and you tap it to open One Day.</p>
  <p><label for="time">Remind me at </label><input type="time" id="time"></p>
@@ -62,8 +73,22 @@ button:focus-visible,summary:focus-visible,textarea:focus-visible,input:focus-vi
  <p class="soft">This saves a small calendar file. Open it and choose to add it. To change the time later, delete the old reminder in your calendar and add a new one.</p>
 </details>
 <details class="card"><summary>Choose what you see</summary><div id="cats"></div></details>
-<details class="card"><summary>Keep your reflections safe</summary>
- <p class="soft">Your reflections are saved only on this device. If you delete the app or clear your browser’s data, they are gone. Save a backup file now and then, and keep it somewhere you trust, such as your email or cloud storage.</p>
+<details class="card" id="privcard"><summary>Privacy and passcode</summary>
+ <p class="soft">Your reflections stay on this device and are never sent anywhere. By default they are <b>not locked</b>: anyone who can open your phone or this browser could read them. A backup file is also readable by anyone who gets it.</p>
+ <div id="pv-off">
+  <p class="soft">You can lock your reflections with a passcode. If you forget it, they cannot be recovered unless you have a backup file. Choose something you will remember, at least 6 characters.</p>
+  <p><label for="pw1">New passcode</label><br><input type="password" id="pw1" autocomplete="new-password"></p>
+  <p><label for="pw2">Type it again</label><br><input type="password" id="pw2" autocomplete="new-password"></p>
+  <button id="lock" type="button">Lock with a passcode</button>
+ </div>
+ <div id="pv-on" hidden>
+  <p class="soft">Your reflections are locked with a passcode on this device.</p>
+  <button id="unlockoff" class="alt" type="button">Remove the passcode</button>
+ </div>
+ <p class="soft" id="pvmsg" aria-live="polite"></p>
+</details>
+<details class="card" id="bkcard"><summary>Keep your reflections safe</summary>
+ <p class="soft">Your reflections are saved only on this device. If you delete the app or clear your browser’s data, they are gone. Save a backup file now and then. The file is not locked, so keep it somewhere private that only you can open.</p>
  <button id="bk" type="button">Save a backup file</button>
  <button id="rs" class="alt" type="button">Restore from a backup</button>
  <input type="file" id="file" accept=".json,application/json" hidden>
@@ -76,10 +101,16 @@ const ITEMS=[["Easy does it.","s"],["One day at a time.","s"],["Progress, not pe
 const TAGS={s:"Slogan",d:"Look at a defect",a:"Look at an asset",g:"Gratitude"};
 const KEY="oneday.v1",$=id=>document.getElementById(id);
 let S={cats:{s:1,d:1,a:1,g:1},off:{},notes:{},time:"08:00"};
-let cur={t:""};
-try{const j=JSON.parse(localStorage.getItem(KEY));if(j&&typeof j==="object"){S.off=j.off||{};S.notes=j.notes||{};S.time=j.time||"08:00";S.cats=Object.assign(S.cats,j.cats||{})}}catch(e){}
+let cur={t:""},CK=null,SALT=null,ENC=null,LOCKED=false;
+try{const j=JSON.parse(localStorage.getItem(KEY));if(j&&typeof j==="object"){S.off=j.off||{};S.notes=j.notes||{};S.time=j.time||"08:00";S.cats=Object.assign(S.cats,j.cats||{});if(j.enc&&j.salt){ENC=j.enc;SALT=j.salt;LOCKED=true;S.notes={}}}}catch(e){}
 for(const k in S.notes){if(typeof S.notes[k]==="string")S.notes[k]={r:S.notes[k],q:""}}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S));return true}catch(e){return false}}
+const TE=new TextEncoder(),TD=new TextDecoder(),HAS=!!(window.crypto&&crypto.subtle);
+const b64=u=>{let t="";new Uint8Array(u).forEach(c=>t+=String.fromCharCode(c));return btoa(t)};
+const unb64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+async function derive(pw,salt){const k=await crypto.subtle.importKey("raw",TE.encode(pw),"PBKDF2",false,["deriveKey"]);return crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:250000,hash:"SHA-256"},k,{name:"AES-GCM",length:256},false,["encrypt","decrypt"])}
+async function seal(){const iv=crypto.getRandomValues(new Uint8Array(12));const ct=await crypto.subtle.encrypt({name:"AES-GCM",iv},CK,TE.encode(JSON.stringify(S.notes)));return{iv:b64(iv),d:b64(ct)}}
+async function unseal(e){return JSON.parse(TD.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(e.iv)},CK,unb64(e.d))))}
+async function save(){const o={cats:S.cats,off:S.off,time:S.time};try{if(CK){o.salt=SALT;ENC=await seal();o.enc=ENC}else if(LOCKED){o.salt=SALT;o.enc=ENC}else o.notes=S.notes;localStorage.setItem(KEY,JSON.stringify(o));return true}catch(e){return false}}
 const pad=n=>String(n).padStart(2,"0");
 const today=()=>{const d=new Date();return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())};
 const dayNum=k=>{const p=k.split("-").map(Number);return Math.floor(Date.UTC(p[0],p[1]-1,p[2])/864e5)};
@@ -93,14 +124,14 @@ $("another").onclick=()=>{const k=today();S.off[k]=(S.off[k]||0)+1;save();show()
 let timer;
 $("note").value=(S.notes[today()]||{}).r||"";
 $("note").oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>{const k=today(),v=$("note").value;if(v.trim())S.notes[k]={r:v,q:cur.t};else delete S.notes[k];
- $("saved").textContent=save()?"Saved on this device.":"Could not save. Your browser may be blocking storage.";
+ save().then(ok=>{$("saved").textContent=ok?(CK?"Saved on this device, locked with your passcode.":"Saved on this device."):"Could not save. Your browser may be blocking storage."});
  if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});past()},500)};
 function past(){const w=$("past");w.innerHTML="";const ks=Object.keys(S.notes).filter(k=>k!==today()).sort().reverse();
  if(!ks.length){const p=document.createElement("p");p.className="soft";p.textContent="Nothing here yet.";w.append(p);return}
  ks.forEach(k=>{const d=document.createElement("div");d.className="past";const h=document.createElement("strong");const dt=k.split("-").map(Number);h.textContent=new Date(dt[0],dt[1]-1,dt[2]).toLocaleDateString(undefined,{weekday:"short",year:"numeric",month:"long",day:"numeric"});
   const qq=document.createElement("p");qq.className="soft";qq.textContent=S.notes[k].q;const p=document.createElement("p");p.textContent=S.notes[k].r;const b=document.createElement("button");b.className="alt";b.type="button";b.textContent="Delete";
   b.onclick=()=>{if(confirm("Delete this reflection?")){delete S.notes[k];save();past()}};d.append(h);if(S.notes[k].q)d.append(qq);d.append(p,b);w.append(d)})}
-function before(){const w=$("before");w.innerHTML="";const ks=Object.keys(S.notes).filter(k=>k!==today()&&cur.t&&S.notes[k].q===cur.t).sort().reverse();$("beforecard").hidden=!ks.length;
+function before(){const w=$("before");w.innerHTML="";if(LOCKED){$("beforecard").hidden=true;return}const ks=Object.keys(S.notes).filter(k=>k!==today()&&cur.t&&S.notes[k].q===cur.t).sort().reverse();$("beforecard").hidden=!ks.length;
  ks.forEach(k=>{const d=document.createElement("div");d.className="past";const h=document.createElement("strong");const dt=k.split("-").map(Number);h.textContent=new Date(dt[0],dt[1]-1,dt[2]).toLocaleDateString(undefined,{year:"numeric",month:"long",day:"numeric"});const p=document.createElement("p");p.textContent=S.notes[k].r;d.append(h,p);w.append(d)})}
 // categories
 const cw=$("cats");Object.keys(TAGS).forEach(t=>{const l=document.createElement("label");l.className="row";const c=document.createElement("input");c.type="checkbox";c.checked=!!S.cats[t];
@@ -116,12 +147,19 @@ $("ics").onclick=()=>{const t=($("time").value||"08:00").split(":"),n=new Date()
 function dl(text,name,type){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:type+";charset=utf-8"}));a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
 // backup
 $("bk").onclick=()=>{if(!Object.keys(S.notes).length){$("bkmsg").textContent="You have no reflections to save yet.";return}
- dl(JSON.stringify({app:"oneday",version:2,saved:today(),notes:S.notes},null,1),"one-day-backup-"+today()+".json","application/json");$("bkmsg").textContent="Backup file saved. Keep it somewhere you trust."};
+ dl(JSON.stringify({app:"oneday",version:2,saved:today(),notes:S.notes},null,1),"one-day-backup-"+today()+".json","application/json");$("bkmsg").textContent="Backup file saved. It is not locked, so keep it somewhere private."};
 $("rs").onclick=()=>$("file").click();
 $("file").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const j=JSON.parse(r.result);if(j.app!=="oneday"||typeof j.notes!=="object")throw 0;let n=0;
  for(const k in j.notes){const v=typeof j.notes[k]==="string"?{r:j.notes[k],q:""}:j.notes[k];if(/^\d{4}-\d{2}-\d{2}$/.test(k)&&v&&typeof v.r==="string"&&v.r.length<20000&&(v.q===undefined||typeof v.q==="string"&&v.q.length<500)&&!S.notes[k]){S.notes[k]={r:v.r,q:v.q||""};n++}}
  save();past();before();$("note").value=(S.notes[today()]||{}).r||"";$("bkmsg").textContent=n?("Added "+n+" reflection"+(n>1?"s":"")+" from your backup."):"Nothing new to add. Everything in that file is already here."}catch(x){$("bkmsg").textContent="That does not look like a One Day backup file."}};r.readAsText(f);e.target.value=""};
-show();past();
+function ui(){["refl","pastcard","privcard","bkcard"].forEach(i=>{$(i).hidden=LOCKED});$("lockcard").hidden=!LOCKED;$("pv-off").hidden=!!CK||!HAS;$("pv-on").hidden=!CK;if(!HAS)$("pvmsg").textContent="Passcode lock is not available in this browser.";before()}
+$("lock").onclick=async()=>{const a=$("pw1").value,b=$("pw2").value,m=$("pvmsg");if(a.length<6){m.textContent="Please use at least 6 characters.";return}if(a!==b){m.textContent="The two passcodes do not match.";return}
+ m.textContent="Locking…";try{SALT=b64(crypto.getRandomValues(new Uint8Array(16)));CK=await derive(a,unb64(SALT));const ok=await save();if(!ok){CK=null;SALT=null;m.textContent="Could not save. Your browser may be blocking storage.";return}$("pw1").value="";$("pw2").value="";m.textContent="Done. Your reflections are locked on this device. Remember your passcode.";ui()}catch(e){CK=null;SALT=null;m.textContent="Could not set the passcode in this browser."}};
+$("unlockoff").onclick=async()=>{if(!confirm("Remove the passcode? Your reflections will be saved without a lock."))return;CK=null;SALT=null;ENC=null;await save();$("pvmsg").textContent="The passcode was removed.";ui()};
+$("unlock").onclick=async()=>{const m=$("lkmsg");m.textContent="Checking…";try{CK=await derive($("pwu").value,unb64(SALT));S.notes=await unseal(ENC);for(const k in S.notes){if(typeof S.notes[k]==="string")S.notes[k]={r:S.notes[k],q:""}}LOCKED=false;$("pwu").value="";m.textContent="";$("note").value=(S.notes[today()]||{}).r||"";past();ui()}catch(e){CK=null;m.textContent="That passcode did not work."}};
+$("pwu").addEventListener("keydown",e=>{if(e.key==="Enter")$("unlock").click()});
+$("erase").onclick=async()=>{if(!confirm("Erase your locked reflections? This cannot be undone."))return;CK=null;SALT=null;ENC=null;LOCKED=false;S.notes={};await save();$("lkmsg").textContent="";$("note").value="";past();ui()};
+show();past();ui();
 if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
 </script>
 </body>
