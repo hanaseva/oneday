@@ -95,7 +95,7 @@ button:focus-visible,summary:focus-visible,textarea:focus-visible,input:focus-vi
  <input type="file" id="file" accept=".json,application/json" hidden>
  <div id="rsask" hidden><p class="soft">This backup file is locked. Enter the passcode you used when you saved it.</p><input type="password" id="rspw" autocomplete="off"><button id="rsgo" type="button">Open the backup</button></div>
  <p class="soft" id="bkmsg" aria-live="polite"></p>
- <p class="soft">You can also export a text file to read or print. It can’t be used to restore.</p>
+ <p class="soft">You can also export a text file to read or print. <b>It is not password protected</b>, so anyone who has the file can read it. It can’t be used to restore.</p>
  <button id="tx" class="alt" type="button">Export as text</button>
  <div id="txask" hidden><p class="soft"><b>The text file is not locked. Anyone who has it can read your reflections.</b></p><p><label for="txpw">Enter your passcode to continue</label><br><input type="password" id="txpw" autocomplete="off"></p><button id="txgo" type="button">Save text file</button> <button id="txno" class="alt" type="button">Cancel</button></div>
  <p class="soft" id="txmsg" aria-live="polite"></p>
